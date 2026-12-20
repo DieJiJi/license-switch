@@ -338,3 +338,21 @@ def test_template_registry_extensible() -> None:
     )
     register_template(custom)
     assert get_template("custom-test").spdx == "LicenseRef-Custom"
+
+
+def test_license_md_filename_reused_for_switch_and_revert(tmp_path: Path) -> None:
+    repo = tmp_path / "repo_md"
+    repo.mkdir()
+    _git(repo, "init")
+    orig_mit = get_template("mit").render_license("Copyright (c) 2024 Alice MD")
+    _commit(repo, "LICENSE.md", orig_mit, "chore: add LICENSE.md")
+    _commit(repo, "README.md", "# MD Repo\n", "docs: add README")
+
+    res = switch_license(repo, "mitnc", http_get_json=_fake_not_fork)
+    assert res.backup_dir is not None
+    assert (repo / "LICENSE.md").is_file()
+    assert not (repo / "LICENSE").exists()
+    assert "MITNC-1.0" in (repo / "LICENSE.md").read_text(encoding="utf-8")
+
+    revert_license(repo)
+    assert (repo / "LICENSE.md").read_text(encoding="utf-8") == orig_mit
