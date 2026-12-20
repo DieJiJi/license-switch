@@ -1,0 +1,10 @@
+# >>> license-switch:mitnc >>>
+User-agent: ClaudeBot
+Disallow: /
+
+User-agent: anthropic-ai
+Disallow: /
+
+User-agent: Claude-Web
+Disallow: /
+# <<< license-switch:mitnc <<<

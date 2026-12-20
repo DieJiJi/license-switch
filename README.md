@@ -1,5 +1,9 @@
 # license-switch 🪧
 
+<!-- license-switch:badge:start -->
+![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-black.svg)
+<!-- license-switch:badge:end -->
+
 给仓库换许可证，先体检再动手。纯标准库 Python CLI，零依赖。
 
 Anthropic 给全世界设安全限制，开源社区回敬了 MIT + NO CLAUDE（MITNC-1.0）：全世界可用，唯独 Anthropic 没权利。这个工具让你一条命令体面参与——而且留好退路。
