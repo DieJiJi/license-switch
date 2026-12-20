@@ -261,7 +261,7 @@ def _default_http_get_json(url: str, timeout: float = 3.0) -> dict[str, Any]:
         url,
         headers={
             "Accept": "application/vnd.github+json",
-            "User-Agent": "license-switch/0.1.0",
+            "User-Agent": "license-switch/0.2.0",
         },
         method="GET",
     )
@@ -465,19 +465,79 @@ def _upsert_robots(existing: str | None, block: str) -> str:
     return existing + sep + clean_block
 
 
+def _validate_and_strip_block(
+    existing: str,
+    start_marker: str,
+    end_marker: str,
+    *,
+    label: str,
+    max_lines: int,
+    allowed_line_fn: Callable[[str], bool],
+    replace_with: str,
+) -> tuple[bool, str]:
+    """Safely strip a single anchored block; raise ValueError if unclosed or unexpected."""
+    start_count = existing.count(start_marker)
+    end_count = existing.count(end_marker)
+    if start_count == 0 and end_count == 0:
+        return (False, existing)
+    if start_count != 1 or end_count != 1:
+        raise ValueError(
+            f"{label} 锚点块不完整或存在多处（start={start_count}, end={end_count}），已跳过剥离"
+        )
+    start_idx = existing.find(start_marker)
+    end_idx = existing.find(end_marker)
+    if end_idx < start_idx:
+        raise ValueError(f"{label} 锚点块结束标记位于开始标记之前，已跳过剥离")
+
+    inner = existing[start_idx + len(start_marker) : end_idx]
+    inner_lines = [line for line in inner.splitlines() if line.strip()]
+    if len(inner_lines) > max_lines:
+        raise ValueError(
+            f"{label} 锚点块行数异常（{len(inner_lines)} > {max_lines}），疑似跨段污染，已跳过剥离"
+        )
+    for line in inner_lines:
+        if not allowed_line_fn(line.strip()):
+            raise ValueError(
+                f"{label} 锚点块包含非预期内容（{line.strip()[:40]}），已跳过剥离"
+            )
+
+    pattern = re.compile(
+        rf"(?:\r?\n)?{re.escape(start_marker)}.*?{re.escape(end_marker)}(?:\r?\n)*",
+        re.DOTALL,
+    )
+    updated = pattern.sub(replace_with, existing, count=1)
+    return (True, updated)
+
+
+def _is_allowed_robots_line(line: str) -> bool:
+    if line.startswith("#"):
+        return True
+    lower = line.lower()
+    return lower.startswith("user-agent:") or lower.startswith("disallow:") or lower.startswith("allow:")
+
+
+def _is_allowed_badge_line(line: str) -> bool:
+    return line.startswith("![") and "img.shields.io/badge/" in line
+
+
 def _remove_robots_block(existing: str | None) -> str | None:
     if existing is None:
         return None
-    pattern = re.compile(
-        rf"(?:\r?\n)?{re.escape(ROBOTS_START)}.*?{re.escape(ROBOTS_END)}(?:\r?\n)?",
-        re.DOTALL,
+    matched, updated = _validate_and_strip_block(
+        existing,
+        ROBOTS_START,
+        ROBOTS_END,
+        label="robots.txt",
+        max_lines=20,
+        allowed_line_fn=_is_allowed_robots_line,
+        replace_with="\n",
     )
-    if not pattern.search(existing):
+    if not matched:
         return existing
-    updated = pattern.sub("\n", existing, count=1).strip("\r\n")
-    if not updated:
+    cleaned = updated.strip("\r\n")
+    if not cleaned:
         return None
-    return updated + "\n"
+    return cleaned + "\n"
 
 
 def _upsert_badge(existing: str | None, badge: str) -> str:
@@ -507,13 +567,17 @@ def _upsert_badge(existing: str | None, badge: str) -> str:
 def _remove_badge(existing: str | None) -> str | None:
     if existing is None:
         return None
-    pattern = re.compile(
-        rf"{re.escape(BADGE_START)}.*?{re.escape(BADGE_END)}(?:\r?\n)*",
-        re.DOTALL,
+    matched, updated = _validate_and_strip_block(
+        existing,
+        BADGE_START,
+        BADGE_END,
+        label="README.md",
+        max_lines=10,
+        allowed_line_fn=_is_allowed_badge_line,
+        replace_with="",
     )
-    if not pattern.search(existing):
+    if not matched:
         return existing
-    updated = pattern.sub("", existing, count=1)
     updated = re.sub(r"\n{3,}", "\n\n", updated)
     return updated
 
@@ -527,10 +591,12 @@ def _read_optional(path: Path) -> str | None:
 def plan_switch(repo: Path, template: LicenseTemplate, copyright_line: str) -> list[FileChange]:
     changes: list[FileChange] = []
 
-    lic_path = repo / "LICENSE"
+    existing_lic = find_license_file(repo)
+    lic_name = existing_lic.name if existing_lic is not None else "LICENSE"
+    lic_path = repo / lic_name
     lic_before = _read_optional(lic_path)
     lic_after = template.render_license(copyright_line)
-    changes.append(FileChange("LICENSE", lic_before, lic_after))
+    changes.append(FileChange(lic_name, lic_before, lic_after))
 
     notice_path = repo / "NOTICE"
     notice_before = _read_optional(notice_path)
