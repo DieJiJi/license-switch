@@ -11,7 +11,27 @@ uvx license-switch check .            # 体检：贡献者/fork/当前协议/包
 uvx license-switch switch mitnc .     # 切到 MITNC（先体检+备份）
 uvx license-switch switch mit .       # 切回 MIT
 uvx license-switch revert .           # 从快照无损恢复
+
+# v0.2.0 批量模式
+uvx license-switch batch --local ./repos          # 扫描目录下一级 git 仓库并三色体检
+uvx license-switch batch --local ./repos --dry-run # 仅预览不写入
+uvx license-switch batch --local ./repos -y       # 跳过确认，仅切换绿灯仓库
+uvx license-switch batch --github <username>      # 体检指定 GitHub 用户仓库（免鉴权 REST API）
+uvx license-switch batch --github                 # 省略用户名时读取环境变量 GITHUB_TOKEN 调 /user
+uvx license-switch undo                           # 撤回最近一次 batch 执行
+uvx license-switch undo --batch <id>              # 撤回指定 batch 执行
 ```
+
+### 批量模式安全说明
+
+- **三色体检**：
+  - **绿灯**：原创非 fork、MIT、单人（可执行）。
+  - **黄灯**：无 LICENSE、含 bot 提交/贡献者、或已是 MITNC（需人工确认，默认跳过，永不自动执行）。
+  - **红灯**：fork、多人贡献、非 MIT、或 archived（强制跳过）。
+- **交互与降级**：默认打印三色表后需输入 `y` 确认；`--dry-run` 只预览永不写入；非 TTY 且未传 `-y/--yes` 自动降级为 `--dry-run` 并提示。
+- **GitHub 直推需 token**：`GITHUB_TOKEN` 仅从环境变量读取，绝不硬编码、不打印、不写入克隆 URL（通过 `GIT_CONFIG_*` `http.extraheader` 注入）；无 token 时仅做体检，不克隆不推送。
+- **本地克制**：`batch --local` 仅调用现有单仓切换引擎写入文件与快照，不自动 `git commit` / `git push`。
+- **撤回不用 force push**：每次 batch 执行会在 `~/.license-switch/batches/<batch_id>.json` 写入 manifest。本地撤回复用 `.license-switch-backup` 快照；GitHub 撤回通过浅克隆、剥离徽章与 `robots.txt` 锚点块、恢复 manifest 记录的 `LICENSE` 原文、移除 `NOTICE`，生成**反向提交**并普通 `git push`，绝不使用 `force push`。
 
 或 `pipx run license-switch ...` / `pip install license-switch`。
 
